@@ -6,88 +6,61 @@ namespace MailContainerTest.Services
 {
     public class MailTransferService : IMailTransferService
     {
+        private readonly IMailContainerDataStore _dataStore;
+
+        public MailTransferService(IMailContainerDataStore dataStore)
+        {
+            _dataStore = dataStore;
+        }
+
         public MakeMailTransferResult MakeMailTransfer(MakeMailTransferRequest request)
         {
-            var dataStoreType = ConfigurationManager.AppSettings["DataStoreType"];
-
-            MailContainer mailContainer = null;
-
-            if (dataStoreType == "Backup")
+            if (request == null)
             {
-                var mailContainerDataStore = new BackupMailContainerDataStore();
-                mailContainer = mailContainerDataStore.GetMailContainer(request.SourceMailContainerNumber);
-
-            } else
-            {
-                var mailContainerDataStore = new MailContainerDataStore();
-                mailContainer = mailContainerDataStore.GetMailContainer(request.SourceMailContainerNumber);
+                throw new ArgumentNullException(nameof(request));
             }
+
+            MailContainer mailContainer = _dataStore.GetMailContainer(request.SourceMailContainerNumber);
+
+            var dataStoreType = ConfigurationManager.AppSettings["DataStoreType"];
 
             var result = new MakeMailTransferResult();
 
-            switch (request.MailType)
+            var requiredAllowedMailType = GetRequiredAllowedMailType(request.MailType);
+
+            if(!mailContainer.AllowedMailType.HasFlag(requiredAllowedMailType))
             {
-                case MailType.StandardLetter:
-                    if (mailContainer == null)
-                    {
-                        result.Success = false;
-                    }
-                    else if (!mailContainer.AllowedMailType.HasFlag(AllowedMailType.StandardLetter))
-                    {
-                        result.Success = false;
-                    }
-                    break;
-
-                case MailType.LargeLetter:
-                    if (mailContainer == null)
-                    {
-                        result.Success = false;
-                    }
-                    else if (!mailContainer.AllowedMailType.HasFlag(AllowedMailType.LargeLetter))
-                    {
-                        result.Success = false;
-                    }
-                    else if (mailContainer.Capacity < request.NumberOfMailItems)
-                    {
-                        result.Success = false;
-                    }
-                    break;
-
-                case MailType.SmallParcel:
-                    if (mailContainer == null)
-                    {
-                        result.Success = false;
-                    }
-                    else if (!mailContainer.AllowedMailType.HasFlag(AllowedMailType.SmallParcel))
-                    {
-                        result.Success = false;
-
-                    }
-                    else if (mailContainer.Status != MailContainerStatus.Operational)
-                    {
-                        result.Success = false;
-                    }
-                    break;
+                result.Success = false;
             }
 
             if (result.Success)
             {
                 mailContainer.Capacity -= request.NumberOfMailItems;
-
-                if (dataStoreType == "Backup")
-                {
-                    var mailContainerDataStore = new BackupMailContainerDataStore();
-                    mailContainerDataStore.UpdateMailContainer(mailContainer);
-
-                }
-                else
-                {
-                    var mailContainerDataStore = new MailContainerDataStore();
-                    mailContainerDataStore.UpdateMailContainer(mailContainer);
-                }
+                _dataStore.UpdateMailContainer(mailContainer);
             }
 
             return result;
+        }
+
+
+        private static AllowedMailType GetRequiredAllowedMailType(MailType mailType)
+        {
+            if (mailType == MailType.StandardLetter)
+            {
+                return AllowedMailType.StandardLetter;
+            }
+
+            if (mailType == MailType.LargeLetter)
+            {
+                return AllowedMailType.LargeLetter;
+            }
+
+            if (mailType == MailType.SmallParcel)
+            {
+                return AllowedMailType.SmallParcel;
+            }
+
+            throw new ArgumentOutOfRangeException(nameof(mailType), mailType, "Unsupported mail type");
         }
     }
 }
